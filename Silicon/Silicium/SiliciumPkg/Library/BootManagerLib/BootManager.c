@@ -94,6 +94,67 @@ PostGopSetup (OUT EFI_GRAPHICS_OUTPUT_PROTOCOL **GopProtocol)
   *GopProtocol = LocalGopProtocol;
 }
 
+STATIC
+VOID
+TryBootHakiosLoader (
+  VOID
+  )
+{
+  typedef struct {
+    UINT32 Magic;
+    UINT32 Size;
+  } XNUP_HEADER;
+
+  typedef struct {
+    CHAR8  Name[16];
+    UINT32 Size;
+    UINT32 Reserved;
+  } XNUP_ENTRY;
+
+  UINTN             Base     = 0xF0000000ULL;
+  CONST XNUP_HEADER *Hdr     = (CONST XNUP_HEADER *)Base;
+  UINTN             Offset   = sizeof (XNUP_HEADER);
+  UINTN             TotalEnd;
+
+  if (Hdr->Magic != 0x50554E58U || Hdr->Size < sizeof (XNUP_ENTRY) || Hdr->Size > (0x04000000U - sizeof (XNUP_HEADER))) {
+    return;
+  }
+
+  TotalEnd = sizeof (XNUP_HEADER) + Hdr->Size;
+
+  while (Offset + sizeof (XNUP_ENTRY) <= TotalEnd) {
+    CONST XNUP_ENTRY *Entry = (CONST XNUP_ENTRY *)(Base + Offset);
+    UINTN DataOffset        = Offset + sizeof (XNUP_ENTRY);
+    UINTN AlignedSize;
+
+    if (Entry->Name[0] == '\0') {
+      break;
+    }
+
+    if (Entry->Size > TotalEnd - DataOffset) {
+      break;
+    }
+
+    if (AsciiStrnCmp (Entry->Name, "loader.efi", 11) == 0 && Entry->Size > 0) {
+      EFI_HANDLE LoaderHandle = NULL;
+      EFI_STATUS Status;
+
+      DEBUG ((EFI_D_WARN, "HakiOS: launching loader.efi (%u bytes) from XNUP payload\n", Entry->Size));
+      Status = gBS->LoadImage (FALSE, gImageHandle, NULL, (VOID *)(Base + DataOffset), Entry->Size, &LoaderHandle);
+      if (!EFI_ERROR (Status)) {
+        Status = gBS->StartImage (LoaderHandle, NULL, NULL);
+        DEBUG ((EFI_D_ERROR, "HakiOS: loader.efi returned: %r\n", Status));
+      } else {
+        DEBUG ((EFI_D_ERROR, "HakiOS: LoadImage(loader.efi) failed: %r\n", Status));
+      }
+      return;
+    }
+
+    AlignedSize = (Entry->Size + 15U) & ~15U;
+    Offset      = DataOffset + AlignedSize;
+  }
+}
+
 VOID
 EFIAPI
 PlatformBootManagerAfterConsole ()
@@ -109,6 +170,9 @@ PlatformBootManagerAfterConsole ()
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "%a: Failed to Display Boot Logo! Status = %r\n", __FUNCTION__, Status));
   }
+
+  // HakiOS: boot loader.efi directly if an XNUP payload was loaded by BootShim
+  TryBootHakiosLoader ();
 
   // Register Key Callback
   Status = RegisterKeyCallback ((EFI_DEVICE_PATH_PROTOCOL *)&KeypadDevicePath);
