@@ -144,9 +144,12 @@ TryBootHakiosLoader (
       if (!EFI_ERROR (Status)) {
         Status = gBS->StartImage (LoaderHandle, NULL, NULL);
         DEBUG ((EFI_D_ERROR, "HakiOS: loader.efi returned: %r\n", Status));
+        gST->ConOut->OutputString (gST->ConOut, L"HakiOS: loader.efi returned\r\n");
       } else {
         DEBUG ((EFI_D_ERROR, "HakiOS: LoadImage(loader.efi) failed: %r\n", Status));
+        gST->ConOut->OutputString (gST->ConOut, L"HakiOS: LoadImage failed\r\n");
       }
+      gBS->Stall (5000000);
       return;
     }
 
@@ -171,9 +174,6 @@ PlatformBootManagerAfterConsole ()
     DEBUG ((EFI_D_ERROR, "%a: Failed to Display Boot Logo! Status = %r\n", __FUNCTION__, Status));
   }
 
-  // HakiOS: boot loader.efi directly if an XNUP payload was loaded by BootShim
-  TryBootHakiosLoader ();
-
   // Register Key Callback
   Status = RegisterKeyCallback ((EFI_DEVICE_PATH_PROTOCOL *)&KeypadDevicePath);
   if (!EFI_ERROR (Status) && GopProtocol != NULL) {
@@ -188,6 +188,12 @@ PlatformBootManagerAfterConsole ()
 
   // Execute Secondary After Console
   DeviceBootManagerAfterConsole ();
+
+  // Initialize USB controller before launching HakiOS loader.efi
+  DeviceBootManagerOnDemandConInConnect ();
+
+  // HakiOS: boot loader.efi directly if an XNUP payload was loaded by BootShim
+  TryBootHakiosLoader ();
 }
 
 VOID
