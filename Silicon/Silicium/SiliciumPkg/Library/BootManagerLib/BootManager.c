@@ -189,8 +189,9 @@ PlatformBootManagerAfterConsole ()
   // Execute Secondary After Console
   DeviceBootManagerAfterConsole ();
 
-  // Initialize USB controller before launching HakiOS loader.efi
+  // Initialize USB controller and connect drivers (UsbfnDwc3Dxe -> UsbfnIo) before loader.efi
   DeviceBootManagerOnDemandConInConnect ();
+  EfiBootManagerConnectAll ();
 
   // HakiOS: boot loader.efi directly if an XNUP payload was loaded by BootShim
   TryBootHakiosLoader ();
